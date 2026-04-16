@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vietnam Land Development Dashboard — MVP</title>
+
+  <!-- MapLibre GL JS -->
+  <link
+    href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+    rel="stylesheet"
+  />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    #map { width: 100%; height: 100%; }
+    .scrollbar-slim::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-slim::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .scrollbar-slim::-webkit-scrollbar-track { background: transparent; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.15); flex: 0 0 14px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #f1f5f9; color: #334155; }
+    .maplibregl-popup-content { padding: 8px 10px; font-size: 12px; }
+    .hl { outline: 2px solid #0ea5e9; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <div class="flex h-screen w-screen overflow-hidden">
+
+    <!-- ─────────────── Left sidebar ─────────────── -->
+    <aside class="w-80 shrink-0 border-r border-slate-200 bg-white flex flex-col">
+      <header class="px-4 pt-4 pb-3 border-b border-slate-200">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center text-white text-sm font-bold">VN</div>
+          <div class="leading-tight">
+            <div class="text-[15px] font-semibold">Vietnam Land Dashboard</div>
+            <div class="text-[11px] text-slate-500">MVP · HCMC + Hà Nội</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- City switcher -->
+      <div class="px-4 pt-3">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wide mb-1">Thành phố · City</div>
+        <div id="city-switch" class="grid grid-cols-3 gap-1 text-xs">
+          <button data-city="hcmc"  class="city-btn px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-50">TP.HCM</button>
+          <button data-city="hanoi" class="city-btn px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-50">Hà Nội</button>
+          <button data-city="both"  class="city-btn px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-50">Cả hai</button>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="px-4 pt-3">
+        <label class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Tìm quận · District</label>
+        <div class="relative mt-1">
+          <input id="search" type="text"
+            placeholder="Quận 1, Hoàn Kiếm, Thủ Đức…"
+            class="w-full border border-slate-200 rounded px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" />
+          <div id="search-results" class="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded shadow-sm max-h-60 overflow-auto scrollbar-slim hidden z-20"></div>
+        </div>
+      </div>
+
+      <!-- Layer toggles -->
+      <div class="px-4 pt-4 pb-2 border-b border-slate-100">
+        <div class="flex items-center justify-between mb-1">
+          <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Lớp bản đồ · Layers</div>
+        </div>
+        <label class="flex items-center gap-2 text-sm py-1">
+          <input type="checkbox" id="toggle-districts" class="accent-sky-600" checked />
+          <span>Ranh giới quận · District boundaries</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm py-1">
+          <input type="checkbox" id="toggle-zones" class="accent-sky-600" checked />
+          <span>Phân vùng quy hoạch · Zoning</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm py-1">
+          <input type="checkbox" id="toggle-labels" class="accent-sky-600" checked />
+          <span>Nhãn quận · District labels</span>
+        </label>
+      </div>
+
+      <!-- Legend -->
+      <div class="px-4 pt-3 pb-2 border-b border-slate-100">
+        <div class="flex items-center justify-between mb-1">
+          <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Chú giải · Legend</div>
+          <div class="text-[10px] text-slate-400">QCVN 01:2021/BXD</div>
+        </div>
+        <div id="legend" class="mt-1 space-y-1 text-sm"></div>
+      </div>
+
+      <!-- District list -->
+      <div class="px-4 pt-3 pb-3 flex-1 overflow-auto scrollbar-slim">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wide mb-1">Danh sách quận · District list</div>
+        <div id="district-list" class="space-y-0.5 text-sm"></div>
+      </div>
+
+      <footer class="px-4 py-2 border-t border-slate-200 text-[11px] text-slate-500 leading-snug">
+        Dữ liệu mock vì mục đích demo. Ranh giới chỉ gần đúng. Basemap © OpenStreetMap.
+      </footer>
+    </aside>
+
+    <!-- ─────────────── Map ─────────────── -->
+    <main class="flex-1 relative">
+      <div id="map"></div>
+
+      <!-- Status pill -->
+      <div id="status" class="absolute top-3 left-3 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full shadow text-xs text-slate-600 border border-slate-200">
+        Đang tải dữ liệu…
+      </div>
+
+      <!-- Map scope pill -->
+      <div id="scope" class="absolute top-3 right-3 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full shadow text-xs text-slate-700 border border-slate-200 font-medium"></div>
+
+      <!-- Info panel -->
+      <aside id="info-panel" class="absolute top-16 right-3 w-80 bg-white rounded-lg shadow-lg border border-slate-200 hidden overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-2">
+          <div>
+            <div id="ip-district" class="text-[11px] text-slate-500 uppercase tracking-wide"></div>
+            <div id="ip-title" class="text-base font-semibold leading-tight"></div>
+          </div>
+          <button id="ip-close" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+        </div>
+        <div class="px-4 py-3">
+          <div id="ip-chip" class="chip mb-3"></div>
+          <dl id="ip-attrs" class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs"></dl>
+          <div id="ip-note" class="mt-3 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"></div>
+        </div>
+      </aside>
+    </main>
+
+  </div>
+
+  <script>
+  // ───────────────────────────────────────── data ─────────────────────────────────────────
+
+  const CITIES = {
+    hcmc: {
+      key: "hcmc",
+      name: "TP. Hồ Chí Minh",
+      center: [106.7009, 10.7769],
+      zoom: 10.5,
+      districts: "data/districts-hcmc.geojson",
+      zones: "data/zones-hcmc.geojson",
+    },
+    hanoi: {
+      key: "hanoi",
+      name: "Hà Nội",
+      center: [105.8542, 21.0285],
+      zoom: 10.5,
+      districts: "data/districts-hanoi.geojson",
+      zones: "data/zones-hanoi.geojson",
+    },
+  };
+
+  // loaded at boot
+  let CATEGORIES = [];    // [{key, name_vi, name_en, color}]
+  const data = {};        // data.hcmc.districts / data.hcmc.zones / data.hanoi.*
+
+  // UI state
+  const state = {
+    city: "both",
+    visibleCategories: new Set(),   // filled once CATEGORIES load
+    showDistricts: true,
+    showZones: true,
+    showLabels: true,
+    selectedZoneId: null,
+  };
+
+  // ───────────────────────────────────────── boot ─────────────────────────────────────────
+
+  const map = new maplibregl.Map({
+    container: "map",
+    style: {
+      version: 8,
+      glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+      sources: {
+        osm: {
+          type: "raster",
+          tiles: [
+            "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
+          ],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        },
+      },
+      layers: [
+        { id: "osm", type: "raster", source: "osm" },
+      ],
+    },
+    center: [106.3, 16.0], // middle of Vietnam so both cities fit on boot
+    zoom: 5.5,
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "metric" }), "bottom-left");
+
+  async function boot() {
+    try {
+      const [cats, hD, haD, hZ, haZ] = await Promise.all([
+        fetch("data/zoning-categories.json").then(r => r.json()),
+        fetch(CITIES.hcmc.districts).then(r => r.json()),
+        fetch(CITIES.hanoi.districts).then(r => r.json()),
+        fetch(CITIES.hcmc.zones).then(r => r.json()),
+        fetch(CITIES.hanoi.zones).then(r => r.json()),
+      ]);
+      CATEGORIES = cats.categories;
+      state.visibleCategories = new Set(CATEGORIES.map(c => c.key));
+      data.hcmc  = { districts: hD,  zones: hZ  };
+      data.hanoi = { districts: haD, zones: haZ };
+
+      renderLegend();
+      renderDistrictList();
+
+      await new Promise(res => map.once("load", res));
+      addSources();
+      addLayers();
+      wireMapInteractions();
+      wireUI();
+      setCity("both");          // show the whole country with both cities
+      setStatus("Sẵn sàng · Ready");
+      setTimeout(() => document.getElementById("status").classList.add("opacity-0", "transition-opacity", "duration-700"), 1500);
+    } catch (e) {
+      console.error(e);
+      setStatus("Lỗi tải dữ liệu · " + e.message, true);
+    }
+  }
+
+  function setStatus(msg, isError) {
+    const el = document.getElementById("status");
+    el.textContent = msg;
+    el.classList.remove("opacity-0");
+    if (isError) { el.classList.add("bg-rose-50", "text-rose-700", "border-rose-200"); }
+  }
+
+  // ───────────────────────────────────────── sources + layers ─────────────────────────────
+
+  function mergeFC(a, b) {
+    return { type: "FeatureCollection", features: a.features.concat(b.features) };
+  }
+
+  function addSources() {
+    map.addSource("districts", {
+      type: "geojson",
+      data: mergeFC(data.hcmc.districts, data.hanoi.districts),
+    });
+    map.addSource("zones", {
+      type: "geojson",
+      data: mergeFC(data.hcmc.zones, data.hanoi.zones),
+      promoteId: "zone_id",
+    });
+  }
+
+  function categoryColorExpression() {
+    // match expression: category key -> hex
+    const m = ["match", ["get", "category"]];
+    CATEGORIES.forEach(c => m.push(c.key, c.color));
+    m.push("#94a3b8"); // fallback
+    return m;
+  }
+
+  function addLayers() {
+    // zone fills (below district borders)
+    map.addLayer({
+      id: "zones-fill",
+      type: "fill",
+      source: "zones",
+      paint: {
+        "fill-color": categoryColorExpression(),
+        "fill-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false], 0.85,
+          ["boolean", ["feature-state", "hover"], false],   0.75,
+          0.55,
+        ],
+      },
+    });
+    map.addLayer({
+      id: "zones-outline",
+      type: "line",
+      source: "zones",
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": 0.6,
+        "line-opacity": 0.9,
+      },
+    });
+    map.addLayer({
+      id: "zones-selected-outline",
+      type: "line",
+      source: "zones",
+      paint: {
+        "line-color": "#0ea5e9",
+        "line-width": 2.5,
+      },
+      filter: ["==", ["get", "zone_id"], "__none__"],
+    });
+
+    // district borders
+    map.addLayer({
+      id: "districts-fill",
+      type: "fill",
+      source: "districts",
+      paint: {
+        "fill-color": "#0ea5e9",
+        "fill-opacity": 0.0,   // invisible fill, used to catch hover for tooltip
+      },
+    });
+    map.addLayer({
+      id: "districts-line",
+      type: "line",
+      source: "districts",
+      paint: {
+        "line-color": "#0f172a",
+        "line-width": 1.4,
+        "line-opacity": 0.7,
+      },
+    });
+
+    // district labels
+    map.addLayer({
+      id: "districts-label",
+      type: "symbol",
+      source: "districts",
+      layout: {
+        "text-field": ["get", "district_name_vi"],
+        "text-size": 12,
+        "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],
+        "text-allow-overlap": false,
+      },
+      paint: {
+        "text-color": "#0f172a",
+        "text-halo-color": "rgba(255,255,255,0.9)",
+        "text-halo-width": 1.5,
+      },
+    });
+  }
+
+  // ───────────────────────────────────────── interactions ─────────────────────────────────
+
+  let hoveredZoneId = null;
+
+  function wireMapInteractions() {
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 6 });
+
+    map.on("mousemove", "zones-fill", (e) => {
+      map.getCanvas().style.cursor = "pointer";
+      if (!e.features?.length) return;
+      const f = e.features[0];
+      if (hoveredZoneId !== null) {
+        map.setFeatureState({ source: "zones", id: hoveredZoneId }, { hover: false });
+      }
+      hoveredZoneId = f.id;
+      map.setFeatureState({ source: "zones", id: hoveredZoneId }, { hover: true });
+
+      const p = f.properties;
+      const catName = p.category_name_vi + " · " + p.category_name_en;
+      popup
+        .setLngLat(e.lngLat)
+        .setHTML(`<div><strong>${p.district_name_vi}</strong><br/>${catName}</div>`)
+        .addTo(map);
+    });
+
+    map.on("mouseleave", "zones-fill", () => {
+      map.getCanvas().style.cursor = "";
+      if (hoveredZoneId !== null) {
+        map.setFeatureState({ source: "zones", id: hoveredZoneId }, { hover: false });
+        hoveredZoneId = null;
+      }
+      popup.remove();
+    });
+
+    map.on("click", "zones-fill", (e) => {
+      if (!e.features?.length) return;
+      const f = e.features[0];
+      selectZone(f);
+    });
+
+    map.on("click", (e) => {
+      // clicked on map but not on a zone feature → clear selection
+      const fs = map.queryRenderedFeatures(e.point, { layers: ["zones-fill"] });
+      if (!fs.length) clearSelection();
+    });
+  }
+
+  function selectZone(feature) {
+    if (state.selectedZoneId !== null) {
+      map.setFeatureState({ source: "zones", id: state.selectedZoneId }, { selected: false });
+    }
+    state.selectedZoneId = feature.id ?? feature.properties.zone_id;
+    map.setFeatureState({ source: "zones", id: state.selectedZoneId }, { selected: true });
+    map.setFilter("zones-selected-outline", ["==", ["get", "zone_id"], feature.properties.zone_id]);
+    renderInfoPanel(feature.properties);
+  }
+
+  function clearSelection() {
+    if (state.selectedZoneId !== null) {
+      map.setFeatureState({ source: "zones", id: state.selectedZoneId }, { selected: false });
+      state.selectedZoneId = null;
+    }
+    map.setFilter("zones-selected-outline", ["==", ["get", "zone_id"], "__none__"]);
+    document.getElementById("info-panel").classList.add("hidden");
+  }
+
+  function renderInfoPanel(p) {
+    document.getElementById("ip-district").textContent = `${p.district_name_vi} · ${p.city}`;
+    document.getElementById("ip-title").textContent = p.category_name_vi + " · " + p.category_name_en;
+
+    const chip = document.getElementById("ip-chip");
+    chip.innerHTML = "";
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = p.category_color;
+    chip.appendChild(sw);
+    const t = document.createElement("span");
+    t.textContent = `Zone ${p.zone_id}`;
+    chip.appendChild(t);
+
+    const attrs = document.getElementById("ip-attrs");
+    attrs.innerHTML = "";
+    const rows = [
+      ["Hệ số SDĐ (FAR)",   p.far],
+      ["Mật độ xây dựng",   (p.density_pct ?? "—") + "%"],
+      ["Chiều cao tối đa",  p.height_max_m + " m"],
+      ["Khoảng lùi tối thiểu", p.setback_m + " m"],
+      ["Diện tích ước tính", p.area_ha + " ha"],
+      ["Quyết định QH",     p.plan_ref ?? "—"],
+    ];
+    for (const [k, v] of rows) {
+      const dt = document.createElement("dt");
+      dt.className = "text-slate-500";
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.className = "font-medium";
+      dd.textContent = v;
+      attrs.appendChild(dt);
+      attrs.appendChild(dd);
+    }
+    const note = document.getElementById("ip-note");
+    if (p.mocked) {
+      note.textContent = "Các thuộc tính trên là mock cho mục đích demo MVP — không dùng cho quyết định pháp lý hoặc đầu tư.";
+      note.classList.remove("hidden");
+    } else {
+      note.classList.add("hidden");
+    }
+    document.getElementById("info-panel").classList.remove("hidden");
+  }
+
+  // ───────────────────────────────────────── UI: legend, toggles, search, city ────────────
+
+  function renderLegend() {
+    const el = document.getElementById("legend");
+    el.innerHTML = "";
+    for (const c of CATEGORIES) {
+      const row = document.createElement("label");
+      row.className = "flex items-center gap-2 cursor-pointer py-0.5";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.className = "accent-sky-600";
+      cb.dataset.cat = c.key;
+      cb.addEventListener("change", () => {
+        if (cb.checked) state.visibleCategories.add(c.key);
+        else state.visibleCategories.delete(c.key);
+        applyZoneFilter();
+      });
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = c.color;
+      const lbl = document.createElement("span");
+      lbl.className = "flex-1";
+      lbl.innerHTML = `<span class="text-slate-800">${c.name_vi}</span> <span class="text-slate-400">· ${c.name_en}</span>`;
+      row.append(cb, sw, lbl);
+      el.appendChild(row);
+    }
+  }
+
+  function renderDistrictList() {
+    const el = document.getElementById("district-list");
+    el.innerHTML = "";
+    const groups = [
+      { title: "TP. Hồ Chí Minh", items: data.hcmc.districts.features,  city: "hcmc"  },
+      { title: "Hà Nội",          items: data.hanoi.districts.features, city: "hanoi" },
+    ];
+    for (const g of groups) {
+      const h = document.createElement("div");
+      h.className = "text-[11px] font-medium text-slate-500 uppercase tracking-wide mt-2 mb-0.5";
+      h.textContent = g.title;
+      el.appendChild(h);
+      for (const f of g.items) {
+        const p = f.properties;
+        const b = document.createElement("button");
+        b.className = "w-full text-left px-2 py-1 rounded hover:bg-slate-100";
+        b.innerHTML = `<span class="font-medium">${p.district_name_vi}</span>
+          <span class="text-slate-400 text-xs ml-1">${p.district_name_en}</span>`;
+        b.addEventListener("click", () => flyToDistrict(f));
+        el.appendChild(b);
+      }
+    }
+  }
+
+  function applyZoneFilter() {
+    // filter zones-fill + outlines by selected categories and current city
+    const cats = Array.from(state.visibleCategories);
+    const cityFilter = state.city === "both" ? null : ["==", ["get", "city_key"], state.city];
+    const catFilter  = ["in", ["get", "category"], ["literal", cats]];
+    const filter = cityFilter ? ["all", cityFilter, catFilter] : catFilter;
+    map.setFilter("zones-fill", filter);
+    map.setFilter("zones-outline", filter);
+  }
+
+  function applyDistrictFilter() {
+    const cityFilter = state.city === "both" ? null : ["==", ["get", "city_key"], state.city];
+    const f = cityFilter ?? true;
+    map.setFilter("districts-fill", f === true ? null : f);
+    map.setFilter("districts-line", f === true ? null : f);
+    map.setFilter("districts-label", f === true ? null : f);
+  }
+
+  function applyLayerVisibility() {
+    const zoneVis = state.showZones ? "visible" : "none";
+    map.setLayoutProperty("zones-fill", "visibility", zoneVis);
+    map.setLayoutProperty("zones-outline", "visibility", zoneVis);
+    map.setLayoutProperty("zones-selected-outline", "visibility", zoneVis);
+
+    const dVis = state.showDistricts ? "visible" : "none";
+    map.setLayoutProperty("districts-fill", "visibility", dVis);
+    map.setLayoutProperty("districts-line", "visibility", dVis);
+
+    const lVis = (state.showDistricts && state.showLabels) ? "visible" : "none";
+    map.setLayoutProperty("districts-label", "visibility", lVis);
+  }
+
+  function setCity(city) {
+    state.city = city;
+    applyZoneFilter();
+    applyDistrictFilter();
+    document.querySelectorAll(".city-btn").forEach(b => {
+      const active = b.dataset.city === city;
+      b.classList.toggle("bg-sky-600", active);
+      b.classList.toggle("text-white", active);
+      b.classList.toggle("border-sky-600", active);
+    });
+    document.getElementById("scope").textContent =
+      city === "both" ? "TP.HCM + Hà Nội" : (CITIES[city]?.name ?? "");
+    if (city === "both") {
+      map.fitBounds([[102.5, 8.0], [109.5, 23.5]], { padding: 40, duration: 900 });
+    } else if (CITIES[city]) {
+      map.flyTo({ center: CITIES[city].center, zoom: CITIES[city].zoom, duration: 900 });
+    }
+  }
+
+  function flyToDistrict(feature) {
+    const coords = feature.geometry.coordinates[0];
+    let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+    for (const [x, y] of coords) {
+      if (x<minX) minX=x; if (x>maxX) maxX=x;
+      if (y<minY) minY=y; if (y>maxY) maxY=y;
+    }
+    map.fitBounds([[minX, minY], [maxX, maxY]], { padding: 120, duration: 700, maxZoom: 14 });
+    // bump the city scope if needed
+    const wanted = feature.properties.city_key;
+    if (state.city !== "both" && state.city !== wanted) setCity(wanted);
+  }
+
+  function wireUI() {
+    // city buttons
+    document.querySelectorAll(".city-btn").forEach(b => {
+      b.addEventListener("click", () => setCity(b.dataset.city));
+    });
+
+    // layer toggles
+    document.getElementById("toggle-districts").addEventListener("change", e => {
+      state.showDistricts = e.target.checked;
+      applyLayerVisibility();
+    });
+    document.getElementById("toggle-zones").addEventListener("change", e => {
+      state.showZones = e.target.checked;
+      applyLayerVisibility();
+    });
+    document.getElementById("toggle-labels").addEventListener("change", e => {
+      state.showLabels = e.target.checked;
+      applyLayerVisibility();
+    });
+
+    // info panel close
+    document.getElementById("ip-close").addEventListener("click", clearSelection);
+
+    // search
+    const input = document.getElementById("search");
+    const results = document.getElementById("search-results");
+    input.addEventListener("input", () => {
+      const q = normalize(input.value.trim());
+      if (!q) { results.classList.add("hidden"); results.innerHTML = ""; return; }
+      const all = [
+        ...data.hcmc.districts.features,
+        ...data.hanoi.districts.features,
+      ];
+      const hits = all
+        .filter(f => {
+          const vi = normalize(f.properties.district_name_vi);
+          const en = normalize(f.properties.district_name_en);
+          const code = normalize(f.properties.district_code);
+          return vi.includes(q) || en.includes(q) || code.includes(q);
+        })
+        .slice(0, 8);
+      if (!hits.length) {
+        results.innerHTML = `<div class="px-3 py-2 text-xs text-slate-500">Không tìm thấy · No match</div>`;
+        results.classList.remove("hidden");
+        return;
+      }
+      results.innerHTML = hits.map(f => {
+        const p = f.properties;
+        return `<button class="block w-full text-left px-3 py-1.5 hover:bg-slate-100 text-sm"
+                  data-zoneid="${p.district_code}" data-city="${p.city_key}">
+          <span class="font-medium">${p.district_name_vi}</span>
+          <span class="text-xs text-slate-400 ml-1">${p.district_name_en}</span>
+          <span class="text-[10px] text-slate-400 float-right mt-0.5">${p.city}</span>
+        </button>`;
+      }).join("");
+      results.classList.remove("hidden");
+      results.querySelectorAll("button").forEach((btn, i) => {
+        btn.addEventListener("click", () => {
+          flyToDistrict(hits[i]);
+          input.value = hits[i].properties.district_name_vi;
+          results.classList.add("hidden");
+        });
+      });
+    });
+    input.addEventListener("blur", () => {
+      // small delay so click registers
+      setTimeout(() => results.classList.add("hidden"), 150);
+    });
+    input.addEventListener("focus", () => {
+      if (results.children.length) results.classList.remove("hidden");
+    });
+  }
+
+  // diacritic-insensitive search
+  function normalize(s) {
+    return (s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d");
+  }
+
+  boot();
+  </script>
+</body>
+</html>
